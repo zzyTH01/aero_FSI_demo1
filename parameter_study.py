@@ -42,9 +42,8 @@ def study_velocity_effects():
                 I=I_val
             )
 
-            # 运行流固耦合迭代
-            # 为了扫描效率，设定较小的迭代次数或容差
-            sim.run_fsi_simulation(max_iter=5, tol=1e-3)
+            # 运行流固耦合迭代 (复用统一入口，不弹窗、不刷屏)
+            sim.run_fsi_simulation(max_iter=5, tol=1e-3, plot=False, verbose=False)
 
             # 记录最终收敛的 Cl 和最大挠度绝对值 (mm)
             cl_list.append(sim.cl)

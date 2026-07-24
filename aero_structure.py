@@ -33,7 +33,14 @@ class AeroelasticAirfoil:
         self.cp = None
         self.cl = 0
         self.w = None
+
+        # 迭代历史 (run_fsi_simulation 填充)
         self.cl_history = []
+        self.geom_x_history = []
+        self.geom_y_history = []
+        self.wmax_mm_history = []
+        self.error_history = []
+        self.converged_iter = None
 
         # 几何坐标 (归一化/物理尺寸)
         X_init, Y_init = generate_naca4_coordinates(self.naca, self.n_panels)
@@ -91,33 +98,59 @@ class AeroelasticAirfoil:
         )
         return self.w
 
-    def apply_deflection_and_update(self, w_phys):
+    def apply_deflection_and_update(self, w_phys, relax=1.0):
         """
-        将计算出的物理位移 w_phys 应用于归一化的翼型坐标。
+        将结构挠度 w_phys 应用到归一化翼型坐标。
+
+        【FSI 迭代格式】
+        w(x) 是悬臂梁在当前载荷下的总挠度 (相对未变形基准)，因此正确的更新是
+            Y_deflected = Y_base + w_norm           (不动点：几何 = 基准 + 总挠度)
+        而非原来的累加式 Y_deflected += w_norm (那是显式增量步进，收敛极慢)。
+        引入欠松弛因子 relax∈(0,1] 以提升强耦合/高动压下的稳定性：
+            Y_deflected = (1-relax)*Y_deflected_old + relax*(Y_base + w_norm)
         """
         w_norm = w_phys / self.chord_real
-        X_new = self.X_geom_deflected_norm.copy()
-        Y_new = self.Y_geom_deflected_norm.copy() + w_norm
+        Y_target = self.Y_geom_norm + w_norm
+        if relax >= 1.0:
+            self.Y_geom_deflected_norm = Y_target
+        else:
+            self.Y_geom_deflected_norm = (1.0 - relax) * self.Y_geom_deflected_norm + relax * Y_target
 
-        self.X_geom_deflected_norm = X_new
-        self.Y_geom_deflected_norm = Y_new
+        # 返回最大挠度幅值 (mm)，由调用方决定是否打印
+        return float(np.max(np.abs(w_phys)) * 1000)
 
-        # 【修正点 1】报告最大挠度时使用绝对值
-        max_abs_w_mm = np.max(np.abs(w_phys)) * 1000
-        print(f"   Max Deflection (Magnitude): {max_abs_w_mm:.2f} mm")
-        print("   -> 翼型坐标已修正并更新。")
-
-    def run_fsi_simulation(self, max_iter=3, tol=1e-3):
+    def run_fsi_simulation(self, max_iter=100, tol=1e-5, plot=False, relax=0.5,
+                           verbose=True, record_history=True):
         """
         执行完整的流固耦合迭代过程。
+
+        参数:
+            max_iter      : 最大迭代步
+            tol           : Cl 相对变化收敛容差
+            plot          : 是否在结束时弹出 matplotlib 结果图 (默认 False，计算与绘图解耦)
+            relax         : 欠松弛因子 (0,1]，越小越稳定但越慢；1.0 为纯不动点
+            verbose       : 是否打印每步信息
+            record_history: 是否记录几何/Cl/挠度/误差历史 (供前端与参数扫描复用)
+
+        收敛后历史字段 (self.*) 与 cl_history 等长对齐：
+            geom_x_history[i] / geom_y_history[i] 对应 cl_history[i] 所用的几何。
         """
         self.cl_history = []
-        iteration = 0
+        self.converged_iter = None
+        if record_history:
+            self.geom_x_history = [self.X_geom_deflected_norm.copy()]
+            self.geom_y_history = [self.Y_geom_deflected_norm.copy()]
+            self.wmax_mm_history = [0.0]
+            self.error_history = [np.nan]
 
-        print("=" * 50)
-        print(f"启动 FSI 分析: NACA {self.naca}, Re={self.Re:.2e}")
-        print(f"U={self.u_inf_real:.1f} m/s, EI={self.E * self.I:.2e} Nm²")
-        print("=" * 50)
+        iteration = 0
+        max_abs_w_mm = 0.0  # 当前迭代开始时的最大挠度 (iter 1 为刚性，尚未求解结构)
+
+        if verbose:
+            print("=" * 50)
+            print(f"启动 FSI 分析: NACA {self.naca}, Re={self.Re:.2e}")
+            print(f"U={self.u_inf_real:.1f} m/s, EI={self.E * self.I:.2e} Nm², relax={relax}")
+            print("=" * 50)
 
         for iteration in range(1, max_iter + 1):
             is_deflected = (iteration > 1)
@@ -128,30 +161,36 @@ class AeroelasticAirfoil:
 
             if iteration > 1:
                 cl_old = self.cl_history[-2]
-                error = abs(cl_new - cl_old) / abs(cl_new)
-                print(f"--- 迭代 {iteration}: Cl={cl_new:.4f} (误差: {error:.2e}) ---")
+                error = abs(cl_new - cl_old) / max(abs(cl_new), 1e-12)
+                if record_history:
+                    self.error_history.append(error)
+                if verbose:
+                    print(f"--- 迭代 {iteration}: Cl={cl_new:.4f} (误差: {error:.2e}) |w|max={max_abs_w_mm:.2f}mm ---")
 
                 if error < tol:
-                    print(f"\n[收敛] 在 {iteration} 次迭代后 Cl 达到收敛 (误差 < {tol:.0e})。")
+                    self.converged_iter = iteration
+                    if verbose:
+                        print(f"\n[收敛] 在 {iteration} 次迭代后 Cl 达到收敛 (误差 < {tol:.0e})。")
                     break
             else:
-                print(f"--- 迭代 {iteration} (初始): Cl={cl_new:.4f} ---")
+                if verbose:
+                    print(f"--- 迭代 {iteration} (初始): Cl={cl_new:.4f} |w|max={max_abs_w_mm:.2f}mm ---")
 
-            # 2. 结构求解 (计算形变 w) - 【调用改进的求解器】
+            # 2. 结构求解 (计算总挠度 w) + 3. 几何修正
             w_deflection_phys = self.solve_structure()
+            max_abs_w_mm = self.apply_deflection_and_update(w_deflection_phys, relax=relax)
 
-            # 3. 几何修正 (更新翼型坐标)
-            self.apply_deflection_and_update(w_deflection_phys)
+            if record_history:
+                self.geom_x_history.append(self.X_geom_deflected_norm.copy())
+                self.geom_y_history.append(self.Y_geom_deflected_norm.copy())
+                self.wmax_mm_history.append(max_abs_w_mm)
 
-        # 确保在循环结束后或达到最大迭代次数后绘制结果
-        if self.cl != 0:
+        if plot and self.cl != 0:
             self.plot_results(iteration)
 
-    # 保持 plot_results 方法不变
     def plot_results(self, final_iteration):
         """
         绘制初始/最终状态对比、Cl 历史趋势和 Cp 曲线。
-        修改版：子图一仅显示形变前后的几何对比。
         """
         fig = plt.figure(figsize=(15, 12))
         L = self.chord_real
@@ -166,17 +205,12 @@ class AeroelasticAirfoil:
         # --- 子图 1: 几何形变对比 (仅显示形状) ---
         # ----------------------------------------------------
         ax1 = fig.add_subplot(2, 2, 1)
-
-        # 绘制原始翼型 (黑色虚线)
         ax1.plot(X_initial, Y_initial, 'k--', linewidth=1.5, label='Undeformed (Initial)')
-
-        # 绘制形变后翼型 (红色实线)
         ax1.plot(X_final, Y_final, 'r-', linewidth=2.0, label='Deflected (Final)')
-
         ax1.set_title(f'Airfoil Geometry Comparison (FSI)')
         ax1.set_xlabel('x (m)')
         ax1.set_ylabel('y (m)')
-        ax1.axis('equal')  # 保持比例一致以观察真实形变
+        ax1.axis('equal')
         ax1.grid(True, linestyle='--', alpha=0.6)
         ax1.legend()
 
@@ -186,7 +220,6 @@ class AeroelasticAirfoil:
         ax2 = fig.add_subplot(2, 2, 2)
         iters = np.arange(1, len(self.cl_history) + 1)
         ax2.plot(iters, self.cl_history, 'm-o', markersize=5, label='$C_l$ per Iteration')
-
         ax2.set_xlabel('FSI Iteration Number')
         ax2.set_ylabel('Lift Coefficient ($C_l$)')
         ax2.set_title(f'$C_l$ Convergence History (Final $C_l={self.cl:.4f}$)')
@@ -197,9 +230,8 @@ class AeroelasticAirfoil:
         # --- 子图 3: 压力系数 Cp 曲线 ---
         # ----------------------------------------------------
         ax3 = fig.add_subplot(2, 2, 3)
-        # 使用归一化坐标 x/c 展示压力分布
         ax3.plot(self.X_panels_norm, self.cp, 'b.-', label=f'Cp (Final Iteration)')
-        ax3.invert_yaxis()  # 气动力学习惯：y轴反转显示压力系数
+        ax3.invert_yaxis()
         ax3.set_xlabel('x/c')
         ax3.set_ylabel('$C_p$')
         ax3.set_title('Pressure Distribution Curve after FSI')

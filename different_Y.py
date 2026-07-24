@@ -35,18 +35,8 @@ def plot_cl_modulus_convergence():
             I=I_val
         )
 
-        # 手动执行迭代循环，避免触发 sim 内部的 plot_results
-        sim.cl_history = []
-        num_iters = 200  # 固定迭代步数以观察收敛过程
-
-        for iteration in range(1, num_iters + 1):
-            is_deflected = (iteration > 1)
-            sim.solve_aerodynamics(deflected=is_deflected)
-            sim.cl_history.append(sim.cl)
-
-            # 结构反馈
-            w_phys = sim.solve_structure()
-            sim.apply_deflection_and_update(w_phys)
+        # 直接复用统一的 FSI 入口 (plot=False 不弹窗，verbose=False 不刷屏)
+        sim.run_fsi_simulation(max_iter=200, tol=1e-5, plot=False, verbose=False)
 
         # 绘制收敛曲线
         label_str = f'E = {e_val / 1e9:.0f} GPa'
@@ -59,7 +49,7 @@ def plot_cl_modulus_convergence():
     plt.xlabel('Iteration Step', fontsize=12)
     plt.ylabel('Lift Coefficient ($C_l$)', fontsize=12)
 
-    plt.xticks(np.arange(1, num_iters + 1))
+    plt.xticks(np.arange(1, len(sim.cl_history) + 1))
     plt.grid(True, linestyle='--', alpha=0.5)
     plt.legend(title="Young's Modulus", loc='best')
 

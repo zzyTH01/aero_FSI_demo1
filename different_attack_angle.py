@@ -36,19 +36,8 @@ def plot_cl_alpha_convergence():
             I=I_val
         )
 
-        # 手动执行迭代循环，确保数据记录在 sim.cl_history 中且不触发外部弹窗
-        sim.cl_history = []
-        num_iters = 200  # 设定固定迭代步数以便观察
-
-        for iteration in range(1, num_iters + 1):
-            # 第一步计算刚性，后续计算带变形
-            is_deflected = (iteration > 1)
-            sim.solve_aerodynamics(deflected=is_deflected)
-            sim.cl_history.append(sim.cl)
-
-            # 计算结构反馈
-            w_phys = sim.solve_structure()
-            sim.apply_deflection_and_update(w_phys)
+        # 直接复用统一的 FSI 入口 (plot=False 不弹窗，verbose=False 不刷屏)
+        sim.run_fsi_simulation(max_iter=200, tol=1e-5, plot=False, verbose=False)
 
         # 记录最大迭代步用于设置坐标轴
         max_actual_iters = max(max_actual_iters, len(sim.cl_history))

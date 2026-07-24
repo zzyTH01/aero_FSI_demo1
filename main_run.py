@@ -12,5 +12,5 @@ if __name__ == "__main__":
         E=300e9,  # 杨氏模量 (碳纤维）
         I=1e-6  # 较小的截面惯性矩 (更柔性)
     )
-    # 运行 FSI 模拟，设置收敛容差和最大迭代次数
-    analysis.run_fsi_simulation(max_iter=10000, tol=1e-5)
+    # 运行 FSI 模拟，设置收敛容差和最大迭代次数 (plot=True 弹出结果图)
+    analysis.run_fsi_simulation(max_iter=10000, tol=1e-5, plot=True)

@@ -32,20 +32,10 @@ def plot_cl_convergence_comparison():
             I=I_val
         )
 
-        # 【核心修改点】：
-        # 1. 运行仿真，但我们只关心它的计算过程
-        # 如果你的 aero_structure.py 里的 run_fsi_simulation 结尾有 plt.show()
-        # 它依然会弹窗。最彻底的方法是手动调用内部计算流程，绕开最后的绘图代码。
+        # 直接复用统一的 FSI 入口 (plot=False 不弹窗，verbose=False 不刷屏)
+        sim.run_fsi_simulation(max_iter=200, tol=1e-5, plot=False, verbose=False)
 
-        sim.cl_history = []
-        for iteration in range(1, 200):  # 手动运行 200 次迭代以确保不触发 sim 内部的 plot
-            is_deflected = (iteration > 1)
-            sim.solve_aerodynamics(deflected=is_deflected)
-            sim.cl_history.append(sim.cl)
-            w_phys = sim.solve_structure()
-            sim.apply_deflection_and_update(w_phys)
-
-        # 2. 将当前速度的收敛历史绘制到全局画布上
+        # 将当前速度的收敛历史绘制到全局画布上
         history = sim.cl_history
         plt.plot(range(1, len(history) + 1), history, 'o-',
                  color=colors[i], label=f'U = {u} m/s', linewidth=1)

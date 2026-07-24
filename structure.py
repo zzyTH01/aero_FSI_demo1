@@ -49,19 +49,19 @@ def calculate_deflection(cp, X_panels_norm, q_inf, L, E, I, X_geom_all_norm):
 
     # --- 第一次积分: 剪力 V(x) ---
     # C1 (积分常数) 确保 V(L)=0
-    C1 = -np.trapz(q_x, x_phys)
+    C1 = -np.trapezoid(q_x, x_phys)
     V_phys = np.zeros_like(x_phys)
     for i in range(len(x_phys)):
         # V(x) = C1 + integral[q(xi) dxi]
-        V_phys[i] = C1 + np.trapz(q_x[:i + 1], x_phys[:i + 1])
+        V_phys[i] = C1 + np.trapezoid(q_x[:i + 1], x_phys[:i + 1])
 
     # --- 第二次积分: 弯矩 M(x) ---
     # C2 (积分常数) 确保 M(L)=0
-    C2 = -np.trapz(V_phys, x_phys)
+    C2 = -np.trapezoid(V_phys, x_phys)
     M_phys = np.zeros_like(x_phys)
     for i in range(len(x_phys)):
         # M(x) = C2 + integral[V(xi) dxi]
-        M_phys[i] = C2 + np.trapz(V_phys[:i + 1], x_phys[:i + 1])
+        M_phys[i] = C2 + np.trapezoid(V_phys[:i + 1], x_phys[:i + 1])
 
     # --- 第三次积分: 斜率 theta(x) ---
     # C3 = 0 确保 w'(0)=0
@@ -69,14 +69,14 @@ def calculate_deflection(cp, X_panels_norm, q_inf, L, E, I, X_geom_all_norm):
     theta_phys = np.zeros_like(x_phys)
     for i in range(len(x_phys)):
         # theta(x) = integral[M(xi)/EI dxi]
-        theta_phys[i] = np.trapz(M_over_EI[:i + 1], x_phys[:i + 1])
+        theta_phys[i] = np.trapezoid(M_over_EI[:i + 1], x_phys[:i + 1])
 
     # --- 第四次积分: 挠度 w(x) ---
     # C4 = 0 确保 w(0)=0
     w_phys = np.zeros_like(x_phys)
     for i in range(len(x_phys)):
         # w(x) = integral[theta(xi) dxi]
-        w_phys[i] = np.trapz(theta_phys[:i + 1], x_phys[:i + 1])
+        w_phys[i] = np.trapezoid(theta_phys[:i + 1], x_phys[:i + 1])
 
     # 4. 将 w_phys 插值回所有原始几何点
     # 假设挠度 w 仅取决于 x 坐标
