@@ -28,7 +28,7 @@ def plot_cl_alpha_convergence():
         # 初始化仿真实例
         sim = AeroelasticAirfoil(
             naca_code=naca,
-            n_panels=100,
+            n_panels=800,
             alpha_deg=alpha,
             u_inf=fixed_u_inf,
             chord=chord_val,

@@ -98,7 +98,7 @@ def main():
     with st.sidebar:
         st.header("输入参数")
         naca_code = st.text_input("NACA 四位数", "2412")
-        n_panels = st.slider("面元数量", 40, 300, 120, 20)
+        n_panels = st.slider("面元数量 (≥800 为网格无关)", 100, 1600, 800, 100)
         alpha_deg = st.slider("攻角 α (deg)", -20.0, 20.0, -10.0, 0.5)
         u_inf = st.slider("来流速度 U (m/s)", 5.0, 150.0, 80.0, 1.0)
         chord = st.number_input("弦长 c (m)", 0.05, 5.0, 0.35, 0.01)

@@ -34,7 +34,7 @@ def study_velocity_effects():
             # 创建仿真实例
             sim = AeroelasticAirfoil(
                 naca_code=naca,
-                n_panels=80,
+                n_panels=800,
                 alpha_deg=alpha,
                 u_inf=u,
                 chord=chord_val,

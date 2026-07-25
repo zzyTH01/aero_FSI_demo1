@@ -24,7 +24,7 @@ def plot_cl_convergence_comparison():
         # 初始化实例
         sim = AeroelasticAirfoil(
             naca_code=naca,
-            n_panels=100,
+            n_panels=800,
             alpha_deg=fixed_alpha,
             u_inf=u,
             chord=chord_val,

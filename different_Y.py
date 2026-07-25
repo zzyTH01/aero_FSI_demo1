@@ -27,7 +27,7 @@ def plot_cl_modulus_convergence():
         # 初始化仿真实例
         sim = AeroelasticAirfoil(
             naca_code=naca,
-            n_panels=100,
+            n_panels=800,
             alpha_deg=fixed_alpha,
             u_inf=fixed_u_inf,
             chord=chord_val,

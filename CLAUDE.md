@@ -34,12 +34,14 @@ Three-layer design with a clear dependency chain:
 **`aerodynamics.py`** — Geometry + solver (no internal dependencies).
 - `generate_naca4_coordinates(naca_code, n_panels)` — produces normalized (c=1) NACA 4-digit airfoil coordinates using cosine spacing.
 - `solve_potential_flow(X, Y, alpha, naca_code, chord_real)` — Hess-Smith panel method. Builds the source + vortex influence matrices **fully vectorized** in one NumPy-broadcasting pass (`An_s/An_v` for normal projection, `At_s/At_v` for tangential — these three uses share the same matrices: no-penetration BC, Kutta row, Vt computation), enforces no-penetration + Kutta condition, solves for singularity strengths, then computes tangential velocity, `Cp`, and `Cl` via pressure integration. ~2 ms for 200 panels (was seconds with the old scalar `compute_influence` triple loop, now removed).
+- `compute_area_moment_of_inertia(naca_code, chord)` — solid-airfoil area moment of inertia `I` (m⁴) by integrating the enclosed area (`I = ∬(y−ȳ)² dA` over the region between upper/lower surfaces). This is an **upper-bound reference** (assumes a solid profile); real thin-walled wings have smaller effective `I`, approximated via a `solidity` factor.
 
 **`structure.py`** — Structural solver (no internal dependencies).
 - `calculate_deflection(cp, X_panels_norm, q_inf, L, E, I, X_geom_all_norm)` — takes pressure coefficient distribution `Cp`, computes ΔCp between lower/upper surfaces, derives distributed load q(x), then performs four successive numerical integrations (trapezoidal rule with boundary-condition constants) to get shear → moment → slope → deflection w(x) for a cantilever beam (fixed at LE, free at TE). Returns w interpolated to all geometry points.
 
 **`aero_structure.py`** — FSI coupling layer (depends on both above).
 - `AeroelasticAirfoil` class orchestrates the coupled iteration:
+  - Construction: `AeroelasticAirfoil(..., E, I, solidity=None)`. Pass `solidity=s∈(0,1]` to derive `I` from the airfoil geometry instead of explicitly: `I = s × I_solid` where `I_solid = compute_area_moment_of_inertia(naca, chord)` (solid reference; `s<1` models a thin-walled/flexible structure). Default `solidity=None` uses the explicit `I`.
   1. `solve_aerodynamics(deflected)` — calls `solve_potential_flow` on current geometry.
   2. `solve_structure()` — calls `calculate_deflection` using current Cp.
   3. `apply_deflection_and_update(w_phys, relax)` — **fixed-point** update: `Y = Y_base + w_norm` (total deflection from the undeformed base), with under-relaxation `relax∈(0,1]` for stability. Returns max |w| in mm. (Replaces the old cumulative `Y += w` scheme, which drifted and needed thousands of iterations.)
@@ -54,7 +56,9 @@ Three-layer design with a clear dependency chain:
 
 **`main_run.py`** — Minimal CLI entry point. Instantiates `AeroelasticAirfoil` with hardcoded parameters and calls `run_fsi_simulation`.
 
-**`parameter_study.py`, `different_attack_angle.py`, `different_V.py`, `different_Y.py`** — Standalone analysis scripts that run parameter sweeps (velocity, angle of attack, Young's modulus) and plot comparative convergence curves. Each calls `run_fsi_simulation(plot=False, verbose=False)` and reads `sim.cl_history` / `sim.cl` / `sim.w` (the duplicated manual loop was removed once plotting was decoupled).
+**`parameter_study.py`, `different_attack_angle.py`, `different_V.py`, `different_Y.py`, `different_I.py`** — Standalone analysis scripts that run parameter sweeps (velocity, angle of attack, Young's modulus, second moment of area) and plot comparative convergence curves. Each calls `run_fsi_simulation(plot=False, verbose=False)` and reads `sim.cl_history` / `sim.cl` / `sim.w` (the duplicated manual loop was removed once plotting was decoupled). `different_I.py` additionally marks the aeroelastic divergence critical point in inertia.
+
+**`grid_convergence.py`** — Mesh-independence (grid-convergence) study. Sweeps `n_panels` over refinement ratio r=2, runs rigid + FSI Cl at each, and applies **Richardson extrapolation** on the finest 3 grids (observed order p, extrapolated `Cl_exact`, Grid Convergence Index GCI). Saves plots to `figures/`. Used to justify the `n_panels=800` default.
 
 ## Key conventions
 
@@ -63,3 +67,4 @@ Three-layer design with a clear dependency chain:
 - The FSI loop converges on **Cl** (relative change < tol). Max deflection is tracked but not used as a convergence criterion.
 - FSI update is a **fixed-point iteration with under-relaxation** (`relax`, default 0.5): geometry = undeformed base + current total deflection `w`. The earlier cumulative `Y += w` scheme drifted (thousands of iterations) and is no longer used.
 - Deflection sign convention: downward is negative. Reports use absolute magnitude in mm.
+- **Mesh independence** (`grid_convergence.py`): Cl converges monotonically with `n_panels` (Richardson observed order p≈1.3, limited by the Cl integration formula). `n_panels≥800` is the mesh-independent regime (~3% error; GCI≈2% at 1600); `n_panels=200` carries ~25% discretization error. All demos now default to 800. Below ~100 panels the solution is under-resolved (unreliable).

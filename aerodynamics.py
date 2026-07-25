@@ -52,6 +52,47 @@ def generate_naca4_coordinates(naca_code, n_panels, deflected=False, X_deflected
     return x_coords, y_coords
 
 
+def compute_area_moment_of_inertia(naca_code, chord, n=2000):
+    """
+    由翼型几何积分计算「实心截面」面积惯性矩 I (关于平行弦的形心轴)，单位 m⁴。
+
+    定义 I = ∬(y - ȳ)² dA，对翼型上下表面 y_u(x)、y_l(x) 围成的封闭区域积分：
+        A     = ∫₀¹ (y_u - y_l) dx
+        ȳ     = (1/A) ∫₀¹ (y_u² - y_l²)/2 dx
+        I     = ∫₀¹ [(y_u-ȳ)³ - (y_l-ȳ)³]/3 dx      (归一化，c=1)
+        I物理 = I · chord⁴
+
+    厚度 yt 与中弧线 yc 采用与 generate_naca4_coordinates 相同的 NACA 4 位公式。
+
+    注意：这是把整个翼型剖面视为**实体材料**的 I（偏刚的上界参考）。真实薄壁
+    机翼的有效 I 远小于此（取决于翼梁/蒙皮布置），可在外层用 solidity 系数 (<1)
+    从该值折减来近似薄壁结构。
+    """
+    m = int(naca_code[0]) / 100.0
+    p = int(naca_code[1]) / 10.0
+    t = int(naca_code[2:]) / 100.0
+
+    x = np.linspace(0.0, 1.0, n)
+    yt = 5 * t * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x ** 2
+                  + 0.2843 * x ** 3 - 0.1015 * x ** 4)
+
+    yc = np.zeros_like(x)
+    if p > 0:
+        mask = x <= p
+        yc[mask] = (m / p ** 2) * (2 * p * x[mask] - x[mask] ** 2)
+    if p < 1:
+        mask = x > p
+        yc[mask] = (m / (1 - p) ** 2) * ((1 - 2 * p) + 2 * p * x[mask] - x[mask] ** 2)
+
+    yu = yc + yt
+    yl = yc - yt
+
+    A = np.trapezoid(yu - yl, x)
+    ybar = np.trapezoid((yu ** 2 - yl ** 2) / 2.0, x) / A
+    I_norm = np.trapezoid(((yu - ybar) ** 3 - (yl - ybar) ** 3) / 3.0, x)
+    return float(I_norm * chord ** 4)
+
+
 def solve_potential_flow(X, Y, alpha, naca_code, chord_real):
     """
     Hess-Smith 面元法求解核心 (向量化实现)。

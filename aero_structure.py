@@ -1,16 +1,21 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib import cm
-from aerodynamics import generate_naca4_coordinates, solve_potential_flow
+from aerodynamics import generate_naca4_coordinates, solve_potential_flow, compute_area_moment_of_inertia
 from structure import calculate_deflection
 
 
 class AeroelasticAirfoil:
     def __init__(self, naca_code="2412", n_panels=100, alpha_deg=0,
                  u_inf=30.0, chord=1.0, nu=1.4607e-5, rho_air=1.225,
-                 E=70e9, I=2e-7):
+                 E=70e9, I=2e-7, solidity=None):
         """
         初始化参数
+
+        solidity: 若不为 None，则忽略显式参数 I，改由翼型几何积分得到「实心截面」
+                  I_solid，再按 solidity 折减：I = solidity × I_solid。
+                  solidity=1.0 为实心翼型（偏刚）；<1 模拟薄壁/柔性结构。
+                  为 None 时使用显式 I（默认，真实机翼通常需要显式给定有效 I）。
         """
         self.naca = naca_code
         self.n_panels = n_panels
@@ -23,7 +28,14 @@ class AeroelasticAirfoil:
         self.nu_real = nu
         self.rho_air = rho_air
         self.E = E
-        self.I = I
+        self.solidity = solidity
+        if solidity is not None:
+            # 由翼型几何积分得到实心截面 I，再按 solidity 折减模拟薄壁结构
+            self.I_solid = compute_area_moment_of_inertia(self.naca, self.chord_real)
+            self.I = solidity * self.I_solid
+        else:
+            self.I_solid = None
+            self.I = I
 
         # 派生参数
         self.Re = (self.u_inf_real * self.chord_real) / self.nu_real
@@ -150,6 +162,10 @@ class AeroelasticAirfoil:
             print("=" * 50)
             print(f"启动 FSI 分析: NACA {self.naca}, Re={self.Re:.2e}")
             print(f"U={self.u_inf_real:.1f} m/s, EI={self.E * self.I:.2e} Nm², relax={relax}")
+            if self.solidity is not None:
+                print(f"I = solidity({self.solidity:g}) × I_solid({self.I_solid:.3e}) = {self.I:.3e} m⁴ (几何积分)")
+            else:
+                print(f"I = {self.I:.3e} m⁴ (显式给定)")
             print("=" * 50)
 
         for iteration in range(1, max_iter + 1):
