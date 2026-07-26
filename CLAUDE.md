@@ -67,4 +67,18 @@ Three-layer design with a clear dependency chain:
 - The FSI loop converges on **Cl** (relative change < tol). Max deflection is tracked but not used as a convergence criterion.
 - FSI update is a **fixed-point iteration with under-relaxation** (`relax`, default 0.5): geometry = undeformed base + current total deflection `w`. The earlier cumulative `Y += w` scheme drifted (thousands of iterations) and is no longer used.
 - Deflection sign convention: downward is negative. Reports use absolute magnitude in mm.
-- **Mesh independence** (`grid_convergence.py`): Cl converges monotonically with `n_panels` (Richardson observed order p≈1.3, limited by the Cl integration formula). `n_panels≥800` is the mesh-independent regime (~3% error; GCI≈2% at 1600); `n_panels=200` carries ~25% discretization error. All demos now default to 800. Below ~100 panels the solution is under-resolved (unreliable).
+- **Mesh independence** (`grid_convergence.py`): Cl converges monotonically with `n_panels` (Richardson observed order p≈1.3). The convergence *study* is valid as a discretization-convergence check, but the converged value itself is wrong due to the solver bug (see Known limitations). `n_panels≥800` is the mesh-independent regime; all demos default to 800. Below ~100 panels the solution is under-resolved.
+
+## Known limitations
+
+**`solve_potential_flow` (aerodynamics.py) has an unfixed solver bug — absolute `Cl`/`Cp` values are NOT trustworthy.** The Cl *integration formula* itself is correct (standard pressure integration $C_l = C_n\cos\alpha - C_a\sin\alpha$ via the straight-panel identity $n_y\,dl = dx$); the error is in the *solve*.
+
+- **Symptom**: NACA 0012 lift-curve slope = 8.07/rad vs correct $2\pi$ = 6.28 (~1.28× too high); `Cp` distribution qualitatively wrong (`Cp_min` ≈ −5000, should be ~−2.5); source strengths blow up to ~50 (should be O(1)).
+- **Root cause (diagnosed, not fixed)**:
+  1. Panel normal points **inward** (`nx=-ty, ny=tx`; should be outward `nx=ty, ny=-tx`) — verified: every panel has `n·(mid−centroid) < 0`. This causes the source/Cp blow-up.
+  2. The single vortex + Kutta condition does **not establish circulation**: for a symmetric airfoil the no-circulation solution already satisfies the Kutta condition (degenerate), so a correct-coefficient formulation yields `Cl ≈ 0`. The current code's nonzero Cl comes from the spurious source blow-up, not real circulation — forcing γ to its analytic value still gives `Cl ≈ 0`.
+- **What IS reliable**: downforce *direction* (real physics); *qualitative* trends (aeroelastic load alleviation, divergence onset, mesh convergence); the structural solver (`structure.py`, independent and correct); relative comparisons across configurations.
+- **What is NOT reliable**: absolute `Cl`/`Cp` values; quantitative magnitudes and sensitivities.
+- **Fix path**: replace `solve_potential_flow` with a vetted solver (e.g. XFOIL via subprocess), keeping the `(cl, cp, xc, yc, dx)` return signature so all callers (`aero_structure.py`, study scripts, frontend) are unchanged. Multiple standard panel-method reformulations (single-vortex Hess-Smith, constant-strength vortex-panel, fixed-γ, coefficient/sign variants) were tried in throwaway scripts and **all failed** to recover $2\pi$ — do not re-attempt blind; bind a vetted solver instead.
+
+Do not cite absolute `Cl`/`Cp` numbers from this code without the caveat above.
